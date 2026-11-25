@@ -1,0 +1,31 @@
+[project]
+framework = "pipecat"
+
+[stt]
+enabled = false
+service = "SarvamRealtimeSTTService"
+model = "saaras:v4"
+sample_rate = 16000
+# Use a repository-owned, non-sensitive fixture if enabling STT.
+# audio_fixture = "tests/fixtures/stt-smoke.wav"
+
+[tts]
+enabled = true
+service = "SarvamTTSService"
+model = "bulbul:v4-flash"
+voice = "simran_en_customer"
+language_code = "en-IN"
+test_text = "This is a short Sarvam Doctor test."
+
+[llm]
+enabled = false
+service = "SarvamLLMService"
+model = "sarvam-105b"
+reasoning_effort = "none"
+test_prompt = "Reply with the word READY."
+max_tokens = 16
+
+[canary]
+baseline = ".sarvam-doctor/baseline.json"
+repetitions = 1
+max_latency_increase_pct = 30
