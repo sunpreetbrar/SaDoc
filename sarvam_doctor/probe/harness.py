@@ -362,6 +362,7 @@ class PipecatRuntime:
         sample_rate: int,
         pcm: bytes,
         timeout_s: float,
+        connect_only: bool = False,
     ) -> STTOutcome:
         return asyncio.run(
             self._run_stt_async(
@@ -370,6 +371,7 @@ class PipecatRuntime:
                 sample_rate=sample_rate,
                 pcm=pcm,
                 timeout_s=timeout_s,
+                connect_only=connect_only,
             )
         )
 
@@ -419,6 +421,7 @@ class PipecatRuntime:
         sample_rate: int,
         pcm: bytes,
         timeout_s: float,
+        connect_only: bool = False,
     ) -> STTOutcome:
         core = _load_core()
         outcome = STTOutcome()
@@ -575,6 +578,9 @@ class PipecatRuntime:
                 )
                 return outcome
             outcome.connected = True
+
+            if connect_only:
+                return outcome
 
             chunk_size = max(2, int(sample_rate * 0.05) * 2)
             chunks = [

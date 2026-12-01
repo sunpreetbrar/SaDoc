@@ -49,6 +49,7 @@ class ProbeRuntime(Protocol):
         sample_rate: int,
         pcm: bytes,
         timeout_s: float,
+        connect_only: bool = False,
     ) -> STTOutcome: ...
 
     def run_tts(
@@ -350,17 +351,19 @@ class STTAdapter:
 
     def run(self, config: STTSection, api_key: str) -> list[ProbeCheck]:
         checks: list[ProbeCheck] = []
-        assert config.audio_fixture is not None
         assert config.sample_rate is not None
 
         fixture: AudioFixture | None = None
         fixture_error: str | None = None
-        try:
-            fixture = load_audio_fixture(config.audio_fixture, config.sample_rate)
-        except MissingInputError:
-            raise
-        except AudioFixtureError as exc:
-            fixture_error = redact_secrets(str(exc), api_key)
+        if config.audio_fixture is not None:
+            try:
+                fixture = load_audio_fixture(
+                    config.audio_fixture, config.sample_rate
+                )
+            except MissingInputError:
+                raise
+            except AudioFixtureError as exc:
+                fixture_error = redact_secrets(str(exc), api_key)
 
         try:
             prepared = self.environment.prepare_service(
@@ -402,9 +405,10 @@ class STTAdapter:
             return checks
 
         checks.append(_dependency_check("stt", config.model, prepared))
-        checks.append(_fixture_check(config, fixture, fixture_error))
+        if config.audio_fixture is not None:
+            checks.append(_fixture_check(config, fixture, fixture_error))
 
-        if fixture is None:
+        if config.audio_fixture is not None and fixture is None:
             checks.extend(
                 _transport_skips(
                     "stt",
@@ -425,8 +429,9 @@ class STTAdapter:
                     prepared,
                     api_key=api_key,
                     sample_rate=config.sample_rate,
-                    pcm=fixture.pcm,
+                    pcm=fixture.pcm if fixture is not None else b"",
                     timeout_s=config.timeout_s,
+                    connect_only=fixture is None,
                 )
             )
         except (DependencyUnavailable, DependencyError) as exc:
@@ -454,9 +459,18 @@ class STTAdapter:
                     scope=ProbeScope.PIPECAT_TRANSPORT,
                     model=config.model,
                     message=(
-                        "Connected to the Sarvam realtime STT WebSocket and "
-                        "authenticated." + _retry_note(outcome)
-                    ),
+                        (
+                            "HANDSHAKE_ONLY: connected to the Sarvam realtime STT "
+                            "WebSocket and authenticated; audio and transcription "
+                            "were not run because no audio fixture is configured."
+                        )
+                        if fixture is None
+                        else (
+                            "Connected to the Sarvam realtime STT WebSocket and "
+                            "authenticated."
+                        )
+                    )
+                    + _retry_note(outcome),
                     duration_ms=outcome.connect_ms,
                 )
             )
@@ -487,12 +501,44 @@ class STTAdapter:
             )
 
         if not outcome.connected:
+            reason = "Skipped because the realtime connection did not succeed."
+            if fixture is None:
+                reason += (
+                    " No STT audio fixture is configured, so audio and "
+                    "transcription cannot be verified."
+                )
             checks.extend(
                 _transport_skips(
                     "stt",
                     config.model,
-                    "Skipped because the realtime connection did not succeed.",
+                    reason,
                     ["stt.realtime.audio", "stt.realtime.transcription"],
+                )
+            )
+            return checks
+
+        if fixture is None:
+            checks.extend(
+                _transport_skips(
+                    "stt",
+                    config.model,
+                    (
+                        "Skipped because no STT audio fixture is configured; "
+                        "audio verification requires a local WAV fixture."
+                    ),
+                    ["stt.realtime.audio"],
+                )
+            )
+            checks.extend(
+                _transport_skips(
+                    "stt",
+                    config.model,
+                    (
+                        "Skipped because no STT audio fixture is configured; "
+                        "transcription and WER verification require a local WAV "
+                        "fixture."
+                    ),
+                    ["stt.realtime.transcription"],
                 )
             )
             return checks

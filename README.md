@@ -85,6 +85,13 @@ The manifest is intentionally ignored because it commonly contains local
 fixture paths. Keep any STT fixture short, non-sensitive, mono, 16-bit PCM WAV
 at 8 kHz or 16 kHz. Do not use personal/customer recordings or transcripts.
 
+The STT audio fixture is optional. Without one, `probe` and `canary` still
+check the STT dependency, WebSocket connection, authentication, and declared
+settings. Audio delivery, transcription, and WER checks require a WAV fixture;
+without one they are reported as `SKIP` with an explicit reason and no WER is
+calculated. A skipped check is not a passing check. Provide a fixture when you
+need audio-delivery and transcription coverage.
+
 Provide the API key through the environment:
 
 ```bash
@@ -160,15 +167,36 @@ result: PASS
 ### Canary
 
 ```bash
+# First run: create your own local baseline
+sarvam-doctor canary --record-baseline
+
+# Later runs: compare against that baseline
+sarvam-doctor canary
+
+# Equivalent with an explicit manifest path
 sarvam-doctor canary --config sarvam-doctor.toml --record-baseline
 sarvam-doctor canary --config sarvam-doctor.toml
 ```
 
-The first command intentionally records a local baseline; in non-interactive
-CI use `--yes` when overwriting is explicitly intended. The second compares
-current probe results for contract, latency, and configured STT WER drift. A
-baseline is not a general health report: it is a reference for deciding
-whether the current run introduces a new regression.
+First-time users must run `sarvam-doctor canary --record-baseline` once before
+normal comparisons. The command intentionally records a local baseline; in
+non-interactive CI use `--yes` when overwriting is explicitly intended. It runs
+every enabled service. If no baseline exists, Canary reports `BASELINE
+MISSING`, exits with code 2, and tells you to run
+`sarvam-doctor canary --record-baseline`.
+
+The baseline is specific to your manifest, fixture hashes, installed Pipecat
+version, Python environment, and account/provider results. Create your own
+baseline for your configuration; do not copy, commit, or reuse a baseline from
+another machine or project. This repository does not bundle a local baseline.
+The second command compares current probe results for contract, latency, and
+configured STT WER drift. A baseline is not a general health report: it is a
+reference for deciding whether the current run introduces a new regression.
+
+A `SKIP` is not a `PASS`. Audio delivery, transcription, and WER checks recorded
+as `SKIP` because no STT fixture was configured remain skipped on later runs;
+they are never counted as passing coverage. STT dependency and connection
+checks can still run and can still regress without a fixture.
 
 The version-1 baseline JSON stores:
 
@@ -205,16 +233,19 @@ summary: 0 regressions, 0 warnings, 10 unchanged checks
 result: PASS
 ```
 
-## GitHub Actions
+## GitHub Actions (unverified example workflow)
 
 [`examples/github-actions/sarvam-doctor.yml`](examples/github-actions/sarvam-doctor.yml)
-is a copyable workflow example. In the consuming repository:
+is an unverified example workflow, not a tested deployment. In the consuming
+repository:
 
 1. Provide a valid `sarvam-doctor.toml` and any reviewed non-sensitive fixture.
 2. Install the project with its `pipecat` extra, or install
    `sarvam-doctor[pipecat]`.
 3. Add `SARVAM_API_KEY` under **Settings → Secrets and variables → Actions**.
-4. Run manually before relying on the weekly schedule.
+4. Record a baseline once with `sarvam-doctor canary --record-baseline`
+   before enabling normal scheduled comparisons.
+5. Run the workflow manually before relying on the weekly schedule.
 
 The example intentionally has no `pull_request` trigger, so an untrusted fork
 cannot receive the paid API secret. This repository has not claimed that a
@@ -230,7 +261,10 @@ python -m pytest
 
 QA records, including the genuine live 10/10 STT/TTS/LLM verification from
 November 24, 2026 and canary notes, are in [`docs/qa/`](docs/qa/).
-Mocked tests and live provider tests are explicitly distinguished there.
+Mocked tests and live provider tests are explicitly distinguished there. The
+no-fixture STT connect-only path added for 0.1.0 is covered by offline tests,
+but it was not part of the November 24 live run and has not been freshly
+live-tested.
 
 ## Known limitations
 

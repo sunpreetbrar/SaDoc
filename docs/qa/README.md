@@ -7,8 +7,7 @@ services would otherwise be required. It covers lint rules, discovery,
 configuration, CLI output and exit codes, probe orchestration, redaction, and
 canary baseline comparison.
 
-The release-preparation run completed **173 passed** in 9.59 seconds. Run it
-with:
+The launch-preparation run completed **176 passed**. Run it with:
 
 ```bash
 python -m pytest
@@ -36,11 +35,17 @@ are intentionally not retained.
 
 ## Canary baseline
 
-A live canary baseline was recorded on November 24, 2026 using the same STT,
-TTS, and LLM checks. Canary compares later results with the saved,
-sanitised baseline and classifies contract, performance, behaviour, and
-provider-availability changes. Baselines are local state and are ignored by
-Git; create one deliberately with `--record-baseline`.
+The November 24, 2026 live verification exercised STT, TTS, and LLM. Canary
+compares later results with a saved, sanitised baseline and classifies
+contract, performance, behaviour, and provider-availability changes. Baselines
+are specific to the manifest, fixture hashes, installed Pipecat version,
+Python environment, and provider results. They are local state, are ignored by
+Git, and are not bundled; first-time users must record their own baseline with
+`sarvam-doctor canary --record-baseline` before normal comparisons.
+
+If STT is enabled without an audio fixture, dependency and connection checks
+still run, while audio delivery, transcription, and WER checks are recorded as
+`SKIP` with an explicit reason. A skipped check is not a passing check.
 
 ## Limitations and unverified behaviour
 
@@ -51,5 +56,7 @@ Git; create one deliberately with `--record-baseline`.
 - It does not exercise a full voice-agent application, LiveKit/Vapi transport,
   browser audio, interruptions, turn-taking, deployment, or production
   observability.
-- GitHub Actions scheduling has not been claimed as tested here. The workflow
-  example must be validated in the repository that adopts it.
+- The 0.1.0 no-fixture STT connect-only path is covered by offline tests but was
+  not part of the November 24 live run and has not been freshly live-tested.
+- GitHub Actions is an unverified example workflow. Scheduled execution has not
+  been claimed as tested here; validate it in the repository that adopts it.

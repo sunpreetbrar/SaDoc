@@ -5,18 +5,25 @@ from pathlib import Path
 
 import pytest
 
+from sarvam_doctor.probe.adapters import STTAdapter
 from sarvam_doctor.probe.audio import (
     AudioFixtureError,
     MissingInputError,
     load_audio_fixture,
 )
+from sarvam_doctor.probe.environment import PreparedService
 from sarvam_doctor.probe.errors import (
     classify_exception,
     classify_http_error,
     classify_ws_error,
     redact_secrets,
 )
-from sarvam_doctor.probe.manifest import ManifestError, load_probe_manifest
+from sarvam_doctor.probe.harness import STTOutcome
+from sarvam_doctor.probe.manifest import (
+    ManifestError,
+    STTSection,
+    load_probe_manifest,
+)
 from sarvam_doctor.probe.models import ProbeCheck, ProbeReport, ProbeScope, ProbeStatus
 from sarvam_doctor.probe.report import format_probe_json
 from sarvam_doctor.probe.runner import (
@@ -47,6 +54,83 @@ def test_manifest_resolves_fixture_relative_to_manifest(tmp_path):
     assert manifest.stt.audio_fixture == fixture
     assert manifest.enabled_services() == ["stt"]
     assert manifest.to_summary()["stt"]["audio_fixture"] == "voice.wav"
+
+
+def test_manifest_allows_stt_without_audio_fixture(tmp_path):
+    manifest_path = tmp_path / "sarvam-doctor.toml"
+    manifest_path.write_text(
+        '[project]\nframework="pipecat"\n[stt]\nenabled=true\n'
+        'model="saaras:v4"\nsample_rate=16000\n',
+        encoding="utf-8",
+    )
+
+    manifest = load_probe_manifest(manifest_path)
+
+    assert manifest.enabled_services() == ["stt"]
+    assert manifest.stt.audio_fixture is None
+
+
+class _STTEnvironment:
+    version = "1.14.0"
+    installed = True
+
+    def prepare_service(self, service: str, values: dict[str, object]):
+        return PreparedService(
+            service=service,
+            service_class=object,
+            version=self.version,
+            settings_values=dict(values),
+        )
+
+
+class _STTRuntime:
+    def __init__(self) -> None:
+        self.calls: list[dict[str, object]] = []
+
+    def run_stt(
+        self,
+        prepared: PreparedService,
+        *,
+        api_key: str,
+        sample_rate: int,
+        pcm: bytes,
+        timeout_s: float,
+        connect_only: bool = False,
+    ) -> STTOutcome:
+        self.calls.append(
+            {
+                "pcm": pcm,
+                "connect_only": connect_only,
+                "sample_rate": sample_rate,
+            }
+        )
+        return STTOutcome(connected=True, connect_ms=12, total_ms=12)
+
+
+def test_stt_without_fixture_checks_connection_and_skips_audio_honestly():
+    runtime = _STTRuntime()
+    config = STTSection(
+        enabled=True,
+        model="saaras:v4",
+        sample_rate=16000,
+        audio_fixture=None,
+    )
+
+    checks = STTAdapter(_STTEnvironment(), runtime).run(config, "secret")
+    by_id = {check.check_id: check for check in checks}
+
+    assert by_id["stt.dependency"].status is ProbeStatus.PASS
+    assert by_id["stt.realtime.connection"].status is ProbeStatus.PASS
+    assert "HANDSHAKE_ONLY" in by_id["stt.realtime.connection"].message
+    assert by_id["stt.realtime.audio"].status is ProbeStatus.SKIP
+    assert by_id["stt.realtime.transcription"].status is ProbeStatus.SKIP
+    assert "no STT audio fixture" in by_id["stt.realtime.audio"].message
+    assert "no STT audio fixture" in by_id["stt.realtime.transcription"].message
+    assert "stt.fixture" not in by_id
+
+    assert runtime.calls == [
+        {"pcm": b"", "connect_only": True, "sample_rate": 16000}
+    ]
 
 
 def test_manifest_rejects_wrong_framework(tmp_path):

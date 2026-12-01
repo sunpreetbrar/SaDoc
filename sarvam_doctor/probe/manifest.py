@@ -338,8 +338,6 @@ def _load_stt(table: dict[str, object], base_dir: Path) -> STTSection:
         if sample_rate not in STT_SAMPLE_RATES:
             allowed = ", ".join(str(rate) for rate in sorted(STT_SAMPLE_RATES))
             raise ManifestError(f"`sample_rate` must be one of: {allowed}")
-        if fixture is None:
-            raise ManifestError("`audio_fixture` is required when STT is enabled")
 
     return STTSection(
         enabled=enabled,

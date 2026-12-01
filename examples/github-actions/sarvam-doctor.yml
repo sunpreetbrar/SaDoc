@@ -7,6 +7,9 @@
 # The project must expose a `pipecat` extra (or otherwise install the Pipecat
 # Sarvam services). If Sarvam Doctor is not already a project dependency, add:
 #   pip install "sarvam-doctor[pipecat]"
+#
+# This is an unverified example workflow. Record a baseline once before normal
+# comparisons: sarvam-doctor canary --record-baseline
 
 name: Sarvam Doctor Canary
 

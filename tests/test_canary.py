@@ -595,6 +595,88 @@ def test_canary_uses_probe_services_and_repetitions(tmp_path):
     assert baseline.data["repetitions"] == 3
 
 
+def test_record_baseline_runs_all_enabled_services_and_keeps_stt_skips(
+    tmp_path, monkeypatch
+):
+    manifest_path = tmp_path / "sarvam-doctor.toml"
+    manifest_path.write_text(
+        '[project]\nframework="pipecat"\n\n'
+        "[stt]\nenabled=true\n"
+        'model="saaras:v4"\nsample_rate=16000\n'
+        'reference_transcript="hello world"\n\n'
+        "[tts]\nenabled=true\n"
+        'model="bulbul:v4-flash"\n'
+        'voice="simran_en_customer"\n'
+        'test_text="Hello."\n',
+        encoding="utf-8",
+    )
+    manifest = load_probe_manifest(manifest_path)
+    calls: list[list[str]] = []
+    checks = [
+        ProbeCheck(
+            check_id="stt.dependency",
+            service="stt",
+            status=ProbeStatus.PASS,
+            scope=ProbeScope.LOCAL_CONFIG,
+            model="saaras:v4",
+            message="dependency ok",
+        ),
+        ProbeCheck(
+            check_id="stt.realtime.connection",
+            service="stt",
+            status=ProbeStatus.PASS,
+            scope=ProbeScope.PIPECAT_TRANSPORT,
+            model="saaras:v4",
+            message="HANDSHAKE_ONLY: connection ok",
+        ),
+        ProbeCheck(
+            check_id="stt.realtime.audio",
+            service="stt",
+            status=ProbeStatus.SKIP,
+            scope=ProbeScope.PIPECAT_TRANSPORT,
+            model="saaras:v4",
+            message="no STT audio fixture is configured",
+        ),
+        ProbeCheck(
+            check_id="stt.realtime.transcription",
+            service="stt",
+            status=ProbeStatus.SKIP,
+            scope=ProbeScope.PIPECAT_TRANSPORT,
+            model="saaras:v4",
+            message="no STT audio fixture is configured",
+        ),
+    ]
+
+    def fake_run_probe(manifest, services, *, api_key, environment, runtime):
+        calls.append(list(services))
+        return _report(checks)
+
+    monkeypatch.setattr(
+        "sarvam_doctor.canary.runner.run_probe", fake_run_probe
+    )
+
+    result = run_canary(
+        manifest,
+        baseline_path=tmp_path / "baseline.json",
+        record_baseline=True,
+        api_key="secret",
+        environment=FakeEnvironment(),
+        runtime=object(),
+        assume_yes=True,
+    )
+
+    assert calls == [["stt", "tts"]]
+    baseline = load_baseline(tmp_path / "baseline.json")
+    statuses = {
+        check["check_id"]: check["status"] for check in baseline.checks
+    }
+    assert statuses["stt.realtime.connection"] == "PASS"
+    assert statuses["stt.realtime.audio"] == "SKIP"
+    assert statuses["stt.realtime.transcription"] == "SKIP"
+    assert result.behaviour["status"] == "SKIP"
+    assert result.behaviour["reason"] == "no transcript produced by the probe"
+
+
 def test_record_baseline_does_not_overwrite_without_confirmation(
     tmp_path, monkeypatch
 ):

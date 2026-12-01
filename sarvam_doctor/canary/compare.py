@@ -738,8 +738,9 @@ def missing_baseline_result(
             "infra_unavailable": 0,
         },
         message=(
-            f"Baseline not found at {baseline_path}. Run with "
-            "`--record-baseline` to create it."
+            f"Baseline not found at {baseline_path}. Run "
+            "`sarvam-doctor canary --record-baseline` once to create it, then "
+            "re-run `sarvam-doctor canary` for normal comparisons."
         ),
         timestamp=current.timestamp,
     )
@@ -784,7 +785,15 @@ def recorded_result(
     version = environment.get("pipecat_ai")
     behaviour = dict(current.behaviour)
     if behaviour.get("reference_transcript", {}).get("provided"):
-        behaviour["status"] = "RECORDED"
+        if behaviour.get("wer") is not None:
+            behaviour["status"] = "RECORDED"
+        else:
+            behaviour.update(
+                {
+                    "status": "SKIP",
+                    "reason": "no transcript produced by the probe",
+                }
+            )
     else:
         behaviour.update({"status": "SKIP", "reason": "no reference transcript"})
 
